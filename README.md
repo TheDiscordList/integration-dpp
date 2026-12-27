@@ -270,8 +270,8 @@ and on the heartbeat's stats forward.
   suspends and reprobes every 30 minutes rather than disabling: the plan is
   checked per request, so a bot can gain it mid-run.
 - **Stats and commands share a rate limit** of 60 requests a minute per bot. On
-  a `429` from either the poster honours `Retry-After` and `X-RateLimit-Reset`
-  (60s without either, at most an hour) with one suspension for both. Heartbeats
+  a `429` from either the poster suspends both for `Retry-After`, or until
+  `X-RateLimit-Reset` without one (60s without either, at most an hour). Heartbeats
   have their own limit and ignore the suspension — a stale number beats a false
   "down" on your status page — so a `429` on a heartbeat delays only that
   heartbeat.

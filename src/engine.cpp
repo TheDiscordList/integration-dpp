@@ -100,9 +100,12 @@ outcome classify(const response& r, std::int64_t unix_ms) {
 		case 429: {
 			o.kind = outcome_kind::throttled;
 			auto seconds = parse_number(r.retry_after);
-			double wait_ms = seconds && *seconds > 0 ? *seconds * 1000 : static_cast<double>(default_retry_after_ms);
 			auto reset = parse_number(r.ratelimit_reset);
-			if (reset && *reset > 0) {
+			double wait_ms = static_cast<double>(default_retry_after_ms);
+			// The reset is wall-clock, and a host clock that runs behind stretches it.
+			if (seconds && *seconds > 0) {
+				wait_ms = *seconds * 1000;
+			} else if (reset && *reset > 0) {
 				wait_ms = std::max(wait_ms, *reset * 1000 - static_cast<double>(unix_ms));
 			}
 			o.retry_after_ms = std::llround(std::min(wait_ms, static_cast<double>(max_retry_after_ms)));

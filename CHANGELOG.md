@@ -19,6 +19,8 @@
   count every second.
 - Nothing is sent after `stop()`: a manual post answers `stopped`, and so does a
   commands post whose list was still being fetched.
+- A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
+  one, so a host clock that runs behind no longer stretches the wait.
 
 ## 0.2.1 - 2026-11-03
 

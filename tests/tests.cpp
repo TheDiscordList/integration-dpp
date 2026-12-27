@@ -315,7 +315,8 @@ void test_classify() {
 	CHECK(detail::classify(reply(429, "", "7"), now).retry_after_ms == 7'000);
 	CHECK(detail::classify(reply(429), now).retry_after_ms == 60'000);
 	CHECK(detail::classify(reply(429, "", "junk"), now).retry_after_ms == 60'000);
-	CHECK(detail::classify(reply(429, "", "7", std::to_string(now / 1000 + 90)), now).retry_after_ms == 90'000);
+	CHECK(detail::classify(reply(429, "", "7", std::to_string(now / 1000 + 90)), now).retry_after_ms == 7'000);
+	CHECK(detail::classify(reply(429, "", "", std::to_string(now / 1000 + 90)), now).retry_after_ms == 90'000);
 	CHECK(detail::classify(reply(429, "", "120", std::to_string(now / 1000 + 5)), now).retry_after_ms == 120'000);
 	CHECK(detail::classify(reply(429, "", "86400"), now).retry_after_ms == detail::max_retry_after_ms);
 	CHECK(detail::classify(reply(429, "", "1e300"), now).retry_after_ms == detail::max_retry_after_ms);
