@@ -54,7 +54,8 @@ Your **stats token** is on the listing's manage page, under the API tab. It is
 scoped to one listing, so it is the only credential this package needs.
 Surrounding whitespace and a pasted `Bearer ` prefix are stripped.
 
-The `autoposter` can be constructed before or after `bot.start()`. With an
+The `autoposter` can be constructed before or after `bot.start()`, also from
+inside `on_ready`. With an
 empty token it logs a warning and stays inert — a forgotten environment
 variable never takes down a deploy. Keep it alive for as long as it should
 post, and destroy it before the cluster (declaring it after the cluster does

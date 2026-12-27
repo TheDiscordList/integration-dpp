@@ -109,7 +109,7 @@ public:
 	void post_heartbeat(result_callback done = {});
 	void post_commands(result_callback done = {});
 
-	/** Cancels every timer and detaches every event handler. Not restartable. */
+	/** Ends every publisher; the event handlers stay attached and do nothing. Not restartable. */
 	void stop();
 
 private:

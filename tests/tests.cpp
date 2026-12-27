@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -929,6 +930,34 @@ void test_stopping_leaves_the_bots_own_timers_alone() {
 	CHECK(ticks > 0);
 }
 
+dpp::ready_t ready_event([[maybe_unused]] dpp::cluster& bot) {
+#if DPP_VERSION_LONG < 0x00100100
+	return dpp::ready_t(nullptr, "{}");
+#else
+	return dpp::ready_t(&bot, 0, "{}");
+#endif
+}
+
+// A deadlock here never returns, which the CTest timeout turns into a failure.
+void test_a_poster_can_live_and_die_inside_on_ready() {
+	dpp::cluster bot("unused");
+	bot.me.id = 1;
+	options opts;
+	opts.bot_id = "123";
+	opts.stats.enabled = opts.heartbeat.enabled = opts.commands.enabled = false;
+	std::unique_ptr<autoposter> poster;
+	bot.on_ready([&](const dpp::ready_t&) {
+		poster = std::make_unique<autoposter>(bot, "token", opts);
+		poster.reset();
+		poster = std::make_unique<autoposter>(bot, "token", opts);
+	});
+
+	bot.on_ready.call(ready_event(bot));
+	CHECK(bot.on_resumed.empty());
+	tick_in(bot, std::chrono::seconds(2));
+	CHECK(!bot.on_resumed.empty());
+}
+
 void test_misconfigured_cluster_refuses_heartbeats() {
 	dpp::cluster bot("unused");
 	options opts;
@@ -971,6 +1000,7 @@ int main() {
 	test_missing_token_is_inert();
 	test_misconfigured_cluster_refuses_heartbeats();
 	test_stopping_leaves_the_bots_own_timers_alone();
+	test_a_poster_can_live_and_die_inside_on_ready();
 
 	std::printf("%d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;
