@@ -968,6 +968,20 @@ void test_missing_token_is_inert() {
 	poster.stop();
 }
 
+void test_mangled_token_is_inert_and_never_logged() {
+	for (const char* token : {"tdl\ntoken", "tdl token", "tdl\xe2\x80\x8btoken"}) {
+		dpp::cluster bot("unused");
+		std::vector<std::string> logs;
+		bot.on_log([&](const dpp::log_t& event) { logs.push_back(event.message); });
+		autoposter poster(bot, token);
+		post_result result;
+		poster.post_heartbeat([&](const post_result& r) { result = r; });
+		CHECK(result.skipped == "disabled");
+		CHECK(logs.size() == 1);
+		CHECK(logs.empty() || logs[0].find(token) == std::string::npos);
+	}
+}
+
 // D++ ticks timers from inside start(), which would connect to Discord.
 template <class Tag, typename Tag::type Member>
 struct expose {
@@ -1079,6 +1093,7 @@ int main() {
 	test_bot_id_is_fetched_from_the_application();
 	test_commands_skip_empty_and_non_elected();
 	test_missing_token_is_inert();
+	test_mangled_token_is_inert_and_never_logged();
 	test_misconfigured_cluster_refuses_heartbeats();
 	test_stopping_leaves_the_bots_own_timers_alone();
 	test_a_poster_can_live_and_die_inside_on_ready();

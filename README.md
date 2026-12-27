@@ -55,11 +55,10 @@ scoped to one listing, so it is the only credential this package needs.
 Surrounding whitespace and a pasted `Bearer ` prefix are stripped.
 
 The `autoposter` can be constructed before or after `bot.start()`, also from
-inside `on_ready`. With an
-empty token it logs a warning and stays inert — a forgotten environment
-variable never takes down a deploy. Keep it alive for as long as it should
-post, and destroy it before the cluster (declaring it after the cluster does
-that for you).
+inside `on_ready`. With an empty token, or one with whitespace or non-ASCII
+characters inside, it logs a warning and stays inert — a bad environment variable
+never takes down a deploy. Keep it alive for as long as it should post, and
+destroy it before the cluster (declaring it after the cluster does that for you).
 
 Diagnostics go through `bot.log()`, prefixed `[thediscordlist]`, so they show
 up wherever your `on_log` handler sends D++'s own logs.

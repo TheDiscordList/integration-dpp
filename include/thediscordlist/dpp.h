@@ -93,7 +93,7 @@ using result_callback = std::function<void(const post_result& result)>;
  * Publishes server count, shard heartbeats and global commands for one dpp::cluster.
  *
  * Construct it before or after bot.start(), and keep it alive for as long as it should
- * post; it must not outlive the cluster. An empty token logs a warning and leaves an
+ * post; it must not outlive the cluster. An empty or mangled token logs a warning and leaves an
  * inert poster. Nothing here throws into your bot: callbacks run on D++ threads,
  * failures are logged through bot.log() and reported through the options callbacks.
  */

@@ -23,6 +23,8 @@
   one, so a host clock that runs behind no longer stretches the wait.
 - A bot with `guild_policy = dpp::cp_none` no longer reports 0 servers. Heartbeats
   leave `guilds` out, and stats wait for `options.server_count`.
+- A stats token with whitespace or non-ASCII characters inside is refused with one
+  warning. D++ would have written a line break in it into the request's headers.
 
 ## 0.2.1 - 2026-11-03
 

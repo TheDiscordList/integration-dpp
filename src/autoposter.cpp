@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include <algorithm>
 #include <atomic>
 #include <random>
 #include <shared_mutex>
@@ -212,6 +213,12 @@ autoposter::autoposter(dpp::cluster& bot, std::string token, options opts) : imp
 	token = detail::clean_token(token);
 	if (token.empty()) {
 		bot.log(dpp::ll_warning, "[thediscordlist] No stats token supplied; auto-posting is disabled.");
+		return;
+	}
+	// D++ writes header values as they are, line breaks included.
+	if (std::any_of(token.begin(), token.end(), [](char c) { return c < '!' || c > '~'; })) {
+		bot.log(dpp::ll_warning, "[thediscordlist] The stats token contains whitespace or characters that are not plain "
+			"ASCII; auto-posting is disabled. Copy it again from the listing's manage page.");
 		return;
 	}
 	if ((bot.intents & dpp::i_guilds) == 0) {
