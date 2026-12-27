@@ -8,6 +8,17 @@
   dangling one.
 - An `autoposter` can be constructed, stopped and destroyed inside a D++ event
   handler such as `on_ready`, which used to deadlock the bot.
+- A manual heartbeat that lands lifts the plan suspension. After an upgrade to
+  Gold the next beat could still be up to 30 minutes away, which the API reads as
+  an outage.
+- A burst of shard resumes no longer pushes the extra heartbeat back, which could
+  starve heartbeats past the API's grace window.
+- A retry after a `429` is no longer dropped when its D++ timer fires a fraction
+  of a second early.
+- `stats.interval` cannot go below `stats.min_gap`, which made the poster check the
+  count every second.
+- Nothing is sent after `stop()`: a manual post answers `stopped`, and so does a
+  commands post whose list was still being fetched.
 
 ## 0.2.1 - 2026-11-03
 

@@ -237,6 +237,8 @@ engine::engine(std::unique_ptr<host> h, options opts, std::optional<cluster_info
 	: host_(std::move(h)), opts_(std::move(opts)), cluster_(cluster), elected_(elected),
 	  heartbeat_interval_ms_(std::clamp(to_ms(opts_.heartbeat.interval), heartbeat_min_interval_ms, heartbeat_max_interval_ms)) {
 	opts_.stats.min_gap = std::max(opts_.stats.min_gap, stats_min_gap_floor);
+	// Under the gap it would spin on the unchanged-count skip.
+	opts_.stats.interval = std::max(opts_.stats.interval, opts_.stats.min_gap);
 }
 
 template <class F>
@@ -317,14 +319,15 @@ void engine::clear(state& s) {
 }
 
 void engine::send(state& s, const std::string& path, const std::string& body, bool heartbeat, std::int64_t next_tick_ms,
-	then_fn then, int attempt) {
-	if (stopped_ && attempt > 0) {
+	then_fn then, int attempt, bool waited) {
+	if (stopped_) {
 		then(skipped("stopped"));
 		return;
 	}
 	// Heartbeats have their own limiter, so they neither set nor obey the suspension: a dropped
 	// stats post is a stale number, a dropped heartbeat is a false "down" on the public status page.
-	if (!heartbeat && host_->now_ms() < suspended_until_) {
+	// A retry that waited out the window goes through: D++ timers can fire up to a second early.
+	if (!heartbeat && !waited && host_->now_ms() < suspended_until_) {
 		then(react(s, outcome{}));
 		return;
 	}
@@ -352,10 +355,10 @@ void engine::send(state& s, const std::string& path, const std::string& body, bo
 				auto delay = throttled ? wait : backoff_ms(attempt, self->host_->random());
 				// A retry that would outlast the next tick is dropped: that tick carries fresher data.
 				if (next_tick_ms <= 0 || delay < next_tick_ms) {
-					self->host_->schedule(delay, [weak, target, path, body, heartbeat, next_tick_ms, then, attempt] {
+					self->host_->schedule(delay, [weak, target, path, body, heartbeat, next_tick_ms, then, attempt, throttled] {
 						if (auto again = weak.lock()) {
 							again->locked([&] {
-								again->send(*target, path, body, heartbeat, next_tick_ms, then, attempt + 1);
+								again->send(*target, path, body, heartbeat, next_tick_ms, then, attempt + 1, throttled);
 							});
 						}
 					});
@@ -383,6 +386,7 @@ post_result engine::react(state& s, const outcome& o) {
 	}
 	switch (o.kind) {
 		case outcome_kind::ok:
+			s.plan_until = 0;
 			if (s.kind == publisher::heartbeat) {
 				retune(o.body);
 			}
@@ -550,10 +554,12 @@ void engine::guild_changed() {
 void engine::beat_now() {
 	locked([&] {
 		auto now = host_->now_ms();
-		if (!heartbeat_started_ || heartbeat_.disabled || now < heartbeat_.plan_until) {
+		if (!heartbeat_started_ || heartbeat_.disabled || beat_soon_ || now < heartbeat_.plan_until) {
 			return;
 		}
-		// Coalesced, and never sooner than heartbeat_soon_gap_ms after the previous beat.
+		// Coalesced into the pending one, since moving that back would let a long burst starve the
+		// heartbeat, and never sooner than heartbeat_soon_gap_ms after the previous beat.
+		beat_soon_ = true;
 		auto since = last_beat_at_ ? now - *last_beat_at_ : heartbeat_soon_gap_ms;
 		schedule(heartbeat_, std::max<std::int64_t>(1000, heartbeat_soon_gap_ms - since), &engine::heartbeat_tick);
 	});
@@ -654,6 +660,7 @@ void engine::publish_stats(bool manual, result_callback done) {
 }
 
 void engine::heartbeat_tick() {
+	beat_soon_ = false;
 	beat(false, {});
 }
 
@@ -680,11 +687,12 @@ void engine::beat(bool manual, result_callback done) {
 
 	heartbeat_.in_flight = true;
 	last_beat_at_ = host_->now_ms();
+	bool suspended = *last_beat_at_ < heartbeat_.plan_until;
 	send(heartbeat_, "/bots/" + id + "/heartbeat", heartbeat_body(*cluster_, shards).dump(), true,
-		heartbeat_interval_ms_, [this, manual, done](const post_result& result) {
+		heartbeat_interval_ms_, [this, manual, suspended, done](const post_result& result) {
 			heartbeat_.in_flight = false;
-			// A manual beat revives a loop that died with a disable.
-			if (heartbeat_started_ && !heartbeat_.disabled && (!manual || heartbeat_.timer == 0)) {
+			// A manual beat revives a loop that died with a disable or sits out a plan suspension.
+			if (heartbeat_started_ && !heartbeat_.disabled && (!manual || suspended || heartbeat_.timer == 0)) {
 				schedule_next_beat();
 			}
 			finish(done, result);
@@ -692,6 +700,7 @@ void engine::beat(bool manual, result_callback done) {
 }
 
 void engine::schedule_next_beat() {
+	beat_soon_ = false;
 	std::int64_t delay = heartbeat_interval_ms_ + std::llround(host_->random() * heartbeat_jitter_ms);
 	schedule(heartbeat_, std::max(delay, heartbeat_.plan_until - host_->now_ms()), &engine::heartbeat_tick);
 }

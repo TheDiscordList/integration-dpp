@@ -56,6 +56,7 @@ struct options {
 
 	struct {
 		bool enabled = true;
+		/** Never faster than min_gap. */
 		std::chrono::seconds interval{300};
 		/** Trailing debounce after guild join/leave. */
 		std::chrono::seconds debounce{20};

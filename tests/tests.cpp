@@ -664,6 +664,19 @@ void test_throttle_is_retried_before_the_next_tick() {
 	CHECK(late->host->requests.size() == 1);
 }
 
+void test_an_early_timer_does_not_drop_the_throttle_retry() {
+	auto h = make(only(publisher::stats));
+	h->engine->start();
+	h->host->advance(5'000);
+	h->host->respond(0, reply(429, "", "30"));
+	// D++ compares whole seconds, so a timer can fire most of a second early.
+	for (auto& timer : h->host->timers) {
+		timer.due -= 900;
+	}
+	h->host->advance(29'100);
+	CHECK(h->host->requests.size() == 2);
+}
+
 void test_out_of_band_beats_keep_their_distance() {
 	auto h = make(only(publisher::heartbeat));
 	h->engine->start();
@@ -684,6 +697,52 @@ void test_out_of_band_beats_keep_their_distance() {
 	h->engine->beat_now();
 	h->host->advance(1'000);
 	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_burst_of_shard_transitions_cannot_starve_the_heartbeat() {
+	auto h = make(only(publisher::heartbeat));
+	h->engine->start();
+	h->host->advance(0);
+	h->host->respond(0, reply(200));
+
+	for (int i = 0; i < 60; ++i) {
+		h->engine->beat_now();
+		h->host->advance(500);
+		if (h->host->requests.size() == 2) {
+			break;
+		}
+	}
+	CHECK(h->host->requests.size() == 2);
+	CHECK(h->host->now == 1'000'000 + detail::heartbeat_soon_gap_ms);
+
+	// The next one is not taken for the one that just went out.
+	h->host->respond(1, reply(200));
+	h->engine->beat_now();
+	h->host->advance(detail::heartbeat_soon_gap_ms);
+	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_manual_beat_that_lands_lifts_the_plan_suspension() {
+	auto h = make(only(publisher::heartbeat));
+	h->engine->start();
+	h->host->advance(0);
+	h->host->respond(0, reply(403));
+	h->host->advance(60'000);
+
+	h->engine->post(publisher::heartbeat, {});
+	h->host->respond(1, reply(200));
+	h->host->advance(35'000);
+	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_stats_interval_under_the_gap_cannot_spin() {
+	options opts = only(publisher::stats);
+	opts.stats.interval = std::chrono::seconds(0);
+	auto h = make(opts);
+	h->engine->start();
+	h->host->advance(5'000);
+	h->host->respond(0, reply(200));
+	CHECK(h->host->next_due() == h->host->now + 60'000);
 }
 
 void test_min_gap_has_a_floor() {
@@ -727,6 +786,19 @@ void test_stop_ends_a_pending_retry() {
 	h->host->advance(10'000);
 	CHECK(h->host->requests.size() == 1);
 	CHECK(result.skipped == "stopped");
+}
+
+void test_nothing_is_sent_after_stop() {
+	auto h = make(only(publisher::commands));
+	h->engine->start();
+	h->host->advance(10'000);
+	h->engine->stop();
+
+	// The commands fetch was still in flight.
+	h->host->fetches.at(0)(std::string(R"([{"name":"ping","description":"Pong"}])"), "");
+	CHECK(manual(*h->engine, publisher::stats).skipped == "stopped");
+	CHECK(manual(*h->engine, publisher::heartbeat).skipped == "stopped");
+	CHECK(h->host->requests.empty());
 }
 
 void test_payload_errors_are_reported_once() {
@@ -988,10 +1060,15 @@ int main() {
 	test_throttle_is_shared_but_heartbeats_bypass();
 	test_heartbeat_throttle_leaves_stats_and_commands_alone();
 	test_throttle_is_retried_before_the_next_tick();
+	test_an_early_timer_does_not_drop_the_throttle_retry();
 	test_out_of_band_beats_keep_their_distance();
+	test_a_burst_of_shard_transitions_cannot_starve_the_heartbeat();
+	test_a_manual_beat_that_lands_lifts_the_plan_suspension();
+	test_a_stats_interval_under_the_gap_cannot_spin();
 	test_min_gap_has_a_floor();
 	test_server_errors_are_retried();
 	test_stop_ends_a_pending_retry();
+	test_nothing_is_sent_after_stop();
 	test_payload_errors_are_reported_once();
 	test_unknown_cluster_count_never_beats();
 	test_commands_retry_until_they_land();

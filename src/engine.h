@@ -171,7 +171,7 @@ private:
 	void schedule(state& s, std::int64_t delay_ms, tick_fn tick);
 	void clear(state& s);
 	void send(state& s, const std::string& path, const std::string& body, bool heartbeat, std::int64_t next_tick_ms,
-		then_fn then, int attempt = 0);
+		then_fn then, int attempt = 0, bool waited = false);
 	post_result react(state& s, const outcome& o);
 	void disable(state& s, int status, const std::string& reason, bool quiet = false);
 	void report_once(state& s, int status, const std::string& message);
@@ -220,6 +220,7 @@ private:
 	std::uint32_t last_shard_count_ = 0;
 	std::int64_t heartbeat_interval_ms_;
 	std::optional<std::int64_t> last_beat_at_;
+	bool beat_soon_ = false;
 };
 
 }
