@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace thediscordlist;
@@ -888,6 +891,44 @@ void test_missing_token_is_inert() {
 	poster.stop();
 }
 
+// D++ ticks timers from inside start(), which would connect to Discord.
+template <class Tag, typename Tag::type Member>
+struct expose {
+	friend typename Tag::type get(Tag) {
+		return Member;
+	}
+};
+struct tick_timers {
+	using type = void (dpp::cluster::*)();
+	friend type get(tick_timers);
+};
+template struct expose<tick_timers, &dpp::cluster::tick_timers>;
+
+void tick_in(dpp::cluster& bot, std::chrono::seconds wait) {
+	std::this_thread::sleep_for(wait);
+	(bot.*get(tick_timers{}))();
+}
+
+void test_stopping_leaves_the_bots_own_timers_alone() {
+	dpp::cluster bot("unused");
+	options opts;
+	opts.bot_id = "123";
+	opts.base_url = "http://127.0.0.1:1";
+	int ticks = 0;
+
+	// Both timers have to fall due in the same second.
+	auto second = std::time(nullptr);
+	while (std::time(nullptr) == second) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	bot.start_timer([&](dpp::timer) { ++ticks; }, 1);
+	{
+		autoposter poster(bot, "token", opts);
+	}
+	tick_in(bot, std::chrono::seconds(2));
+	CHECK(ticks > 0);
+}
+
 void test_misconfigured_cluster_refuses_heartbeats() {
 	dpp::cluster bot("unused");
 	options opts;
@@ -929,6 +970,7 @@ int main() {
 	test_commands_skip_empty_and_non_elected();
 	test_missing_token_is_inert();
 	test_misconfigured_cluster_refuses_heartbeats();
+	test_stopping_leaves_the_bots_own_timers_alone();
 
 	std::printf("%d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;

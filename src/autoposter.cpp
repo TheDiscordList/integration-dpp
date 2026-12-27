@@ -44,8 +44,9 @@ public:
 		return bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, std::move(fn)), seconds);
 	}
 
-	void cancel(std::uint64_t handle) override {
-		bot_.stop_timer(handle);
+	// D++ 10.0's stop_timer() unlinks the first timer due in the same second, whichever that is, so
+	// a timer only ever stops itself. The engine's generation check mutes a cancelled one.
+	void cancel(std::uint64_t) override {
 	}
 
 	// dpp::cluster::request has no per-request timeout (only the cluster-wide one, which
@@ -53,7 +54,7 @@ public:
 	void send(const std::string& path, const std::string& body, std::function<void(const detail::response&)> done) override {
 		dpp::cluster* bot = &bot_;
 		auto settled = std::make_shared<std::atomic<bool>>(false);
-		auto timeout = bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, [settled, done] {
+		bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, [settled, done] {
 			if (settled->exchange(true)) {
 				return;
 			}
@@ -62,11 +63,10 @@ public:
 			done(r);
 		}), detail::request_timeout_seconds);
 
-		bot_.request(base_url_ + path, dpp::m_post, [bot, settled, timeout, done](const dpp::http_request_completion_t& http) {
+		bot_.request(base_url_ + path, dpp::m_post, [settled, done](const dpp::http_request_completion_t& http) {
 			if (settled->exchange(true)) {
 				return;
 			}
-			bot->stop_timer(timeout);
 			detail::response r;
 			if (http.error == dpp::h_success && http.status >= 100) {
 				r.status = http.status;

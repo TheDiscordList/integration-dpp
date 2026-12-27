@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- The poster no longer stops a D++ timer from outside that timer. On D++ 10.0,
+  `stop_timer()` unlinks whichever timer is due first in the same second, so a
+  response to a post could end one of your bot's own timers and leave D++ with a
+  dangling one.
+
 ## 0.2.1 - 2026-11-03
 
 - A one-shot timer no longer uses its own callback after stopping it, which is a
