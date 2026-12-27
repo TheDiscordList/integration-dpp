@@ -51,7 +51,8 @@ struct webhook_event {
 	/** Equals X-TDL-Delivery and is stable across every retry: deduplicate on it. */
 	std::string id;
 	/** "listing.bumped", "listing.bump_ready", "listing.upvoted", "server.joined", "bot.added",
-	 * "bot.stats_reported", "webhook.ping", or a name added later. */
+	 * "bot.stats_reported", "post.published", "bot.incident_opened", "bot.incident_updated",
+	 * "bot.incident_resolved", "webhook.ping", or a name added later. */
 	std::string event;
 	/** Enqueue time, not send time. Never use it for freshness. */
 	std::string created_at;

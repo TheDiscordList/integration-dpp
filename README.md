@@ -236,11 +236,18 @@ this wired up.
 | `server.joined` | servers | `joined_at`, `user` |
 | `bot.added` | bots | `added_at`, `user` |
 | `bot.stats_reported` | bots | `guild_count`, `shard_count`, `reported_at` |
+| `post.published` | servers, bots | `title`, `excerpt`, `emoji`, `tag`, `url`, `published_at`, `user` |
+| `bot.incident_opened`, `bot.incident_updated`, `bot.incident_resolved` | bots | `incident_id`, `title`, `message`, `state`, `severity`, `cluster_id`, `automatic`, `started_at`, `resolved_at`, `status_url` |
 | `webhook.ping` | both | `message` |
 
 `user` is `null` or `{id, username, avatar}`, and `id` can itself be `null`.
 Dates are ISO 8601 with an offset. Unknown event names parse like any other, so
 new events never break an existing endpoint.
+
+An incident's `state` is `investigating`, `identified`, `monitoring` or
+`resolved`, and its `severity` is `down`, `degraded` or `none`. `cluster_id` is
+`null` when it covers the whole bot, `resolved_at` while it is open, and
+`status_url` while the public status page is off.
 
 `bot.added` and `server.joined` are **click** events, dispatched on the install
 hand-off; Discord never confirms completion. `bot.stats_reported` is **not** an

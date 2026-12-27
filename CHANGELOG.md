@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `post.published`, `bot.incident_opened`, `bot.incident_updated` and
+  `bot.incident_resolved` in the documented webhook events, with their fields.
 - The poster no longer stops a D++ timer from outside that timer. On D++ 10.0,
   `stop_timer()` unlinks whichever timer is due first in the same second, so a
   response to a post could end one of your bot's own timers and leave D++ with a
