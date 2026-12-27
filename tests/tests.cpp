@@ -263,6 +263,9 @@ void test_guilds_wait_for_the_cache_to_load() {
 	CHECK(detail::loaded_guilds(0, 0, 0) == 0);
 	// A guild stuck unavailable must not hold the count back for good.
 	CHECK(detail::loaded_guilds(99, 100, detail::guild_load_limit_ms) == 99);
+	// Without a guild cache the count is unknown, not 0.
+	CHECK(!detail::loaded_guilds(0, 100, detail::guild_load_limit_ms, dpp::cp_none));
+	CHECK(!detail::loaded_guilds(0, 0, 0, dpp::cp_none));
 
 	CHECK(detail::total_guilds({{0, "ready", std::nullopt, 40}, {1, "ready", std::nullopt, 2}}) == 42);
 	CHECK(!detail::total_guilds({{0, "ready", std::nullopt, 40}, {1, "connecting", std::nullopt, std::nullopt}}));

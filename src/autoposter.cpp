@@ -186,10 +186,8 @@ private:
 		std::lock_guard<std::mutex> lock(ready_mutex_);
 		auto ready = ready_.find(id);
 		// Absent when this poster was constructed after the shard's READY.
-		if (ready == ready_.end()) {
-			return cached;
-		}
-		return detail::loaded_guilds(cached, ready->second.listed, now_ms() - ready->second.at_ms);
+		auto seen = ready == ready_.end() ? ready_shard{0, 0} : ready->second;
+		return detail::loaded_guilds(cached, seen.listed, now_ms() - seen.at_ms, bot_.cache_policy.guild_policy);
 	}
 
 	dpp::cluster& bot_;

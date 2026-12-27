@@ -79,7 +79,7 @@ struct options {
 	/** Default: bot.cluster_id and bot.maxclusters. */
 	std::optional<cluster_info> cluster;
 
-	/** The bot-wide guild total. Required for stats when the bot runs more than one cluster. */
+	/** The bot-wide guild total. Required for stats when the bot runs more than one cluster or caches no guilds. */
 	std::function<std::optional<std::uint64_t>()> server_count;
 
 	std::function<void(publisher type, int status)> on_posted;

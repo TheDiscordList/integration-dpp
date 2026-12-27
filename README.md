@@ -285,8 +285,9 @@ and on the heartbeat's stats forward.
   after 10 seconds.
 - D++ timers tick once a second, so every delay here is whole seconds.
 - The server count is D++'s guild cache. Without `dpp::i_guilds` the cache never
-  changes (the poster warns once), and a cache policy with `guild_policy =
-  dpp::cp_none` reports 0.
+  changes (the poster warns once). With `guild_policy = dpp::cp_none` there is
+  nothing to count: heartbeats leave `guilds` out, and stats wait for an
+  `options.server_count`.
 - D++ fills that cache after `READY`, one guild at a time. A shard's guild count
   is left out of heartbeats until the shard is ready and the cache holds the
   guilds `READY` listed (at most a minute), and stats wait for every shard, so a

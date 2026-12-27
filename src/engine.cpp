@@ -134,7 +134,11 @@ std::int64_t backoff_ms(int attempt, double random01) {
 	return std::llround(base * (0.5 + random01 * 0.5));
 }
 
-std::optional<std::uint64_t> loaded_guilds(std::uint64_t cached, std::uint64_t listed, std::int64_t since_ready_ms) {
+std::optional<std::uint64_t> loaded_guilds(std::uint64_t cached, std::uint64_t listed, std::int64_t since_ready_ms,
+	dpp::cache_policy_setting_t policy) {
+	if (policy == dpp::cp_none) {
+		return std::nullopt;
+	}
 	if (cached < listed && since_ready_ms < guild_load_limit_ms) {
 		return std::nullopt;
 	}
@@ -634,7 +638,8 @@ void engine::publish_stats(bool manual, result_callback done) {
 	auto count = host_->server_count();
 	if (!count) {
 		warn_once("unmeasurable", "The server count is not known yet, so stats are waiting. That is normal while shards "
-			"start; a bot running more than one cluster must pass options.server_count returning the bot-wide total.");
+			"start; a bot running more than one cluster, or with the guild cache off, must pass options.server_count "
+			"returning the bot-wide total.");
 		schedule(stats_, stats_remeasure_ms, &engine::stats_tick);
 		return finish(done, skipped("unmeasurable"));
 	}

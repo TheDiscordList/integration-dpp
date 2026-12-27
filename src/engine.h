@@ -80,9 +80,10 @@ struct shard_report {
 /**
  * A shard's guild count once it can be trusted. D++ caches guilds one GUILD_CREATE at a time
  * after READY has listed them, so until it catches up the cache understates. A guild that
- * stays unavailable never arrives, hence the time limit.
+ * stays unavailable never arrives, hence the time limit. With the guild cache off, never.
  */
-std::optional<std::uint64_t> loaded_guilds(std::uint64_t cached, std::uint64_t listed, std::int64_t since_ready_ms);
+std::optional<std::uint64_t> loaded_guilds(std::uint64_t cached, std::uint64_t listed, std::int64_t since_ready_ms,
+	dpp::cache_policy_setting_t policy = dpp::cp_aggressive);
 
 /** nullopt while any shard's count is unknown: a partial total must not reach the listing. */
 std::optional<std::uint64_t> total_guilds(const std::vector<shard_report>& shards);

@@ -21,6 +21,8 @@
   commands post whose list was still being fetched.
 - A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
   one, so a host clock that runs behind no longer stretches the wait.
+- A bot with `guild_policy = dpp::cp_none` no longer reports 0 servers. Heartbeats
+  leave `guilds` out, and stats wait for `options.server_count`.
 
 ## 0.2.1 - 2026-11-03
 
