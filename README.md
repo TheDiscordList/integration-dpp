@@ -367,7 +367,7 @@ Every release:
    `Pin the vcpkg port to v0.2.1`. The hash only exists once the tag does, so
    from the version bump until this commit `--overlay-ports` fails on a hash
    mismatch: `REF` follows the new version while `SHA512` is still the previous
-   tag's.
+   tag's. CI compares the two as soon as the tag exists.
 4. In the vcpkg fork, copy the pinned `ports/thediscordlist-dpp` to `ports/`.
 5. `./vcpkg install thediscordlist-dpp` to check it builds, then
    `./vcpkg format-manifest ports/thediscordlist-dpp/vcpkg.json` and

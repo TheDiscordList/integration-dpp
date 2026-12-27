@@ -27,6 +27,8 @@
   leave `guilds` out, and stats wait for `options.server_count`.
 - A stats token with whitespace or non-ASCII characters inside is refused with one
   warning. D++ would have written a line break in it into the request's headers.
+- The vcpkg port pins the hash of the v0.2.1 archive. It still had the one from
+  v0.2.0, so installing it failed.
 
 ## 0.2.1 - 2026-11-03
 

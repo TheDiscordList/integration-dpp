@@ -42,8 +42,12 @@ jobs:
           cmake --build example-build
 
   sanitizers:
-    name: AddressSanitizer + UBSan
+    name: AddressSanitizer + UBSan / D++ ${{ matrix.dpp }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dpp: ['10.0.35', '10.1.6']
     steps:
       - uses: actions/checkout@v7
 
@@ -51,7 +55,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev zlib1g-dev libopus-dev
-          curl -fsSLo dpp.deb https://github.com/brainboxdotcc/DPP/releases/download/v10.1.6/libdpp-10.1.6-linux-x64.deb
+          curl -fsSLo dpp.deb "https://github.com/brainboxdotcc/DPP/releases/download/v${{ matrix.dpp }}/libdpp-${{ matrix.dpp }}-linux-x64.deb"
           sudo apt-get install -y ./dpp.deb
 
       - name: Build and test
@@ -63,3 +67,28 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build
           ctest --test-dir build --output-on-failure
+
+  # The hash only exists once the tag does, so an untagged version has nothing to compare yet.
+  port:
+    name: vcpkg port hash
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the pinned SHA512 with the tag archive
+        shell: bash
+        run: |
+          repo="https://github.com/TheDiscordList/integration-dpp"
+          tag="v$(jq -er .version ports/thediscordlist-dpp/vcpkg.json)"
+          found=0
+          git ls-remote --exit-code --tags "$repo" "refs/tags/$tag" > /dev/null || found=$?
+          if [ "$found" -eq 2 ]; then
+            echo "::notice::$tag is not tagged yet, so its archive has no hash to compare."
+            exit 0
+          fi
+          [ "$found" -eq 0 ]
+          actual=$(curl -fsSL --retry 3 "$repo/archive/refs/tags/$tag.tar.gz" | sha512sum | cut -d ' ' -f 1)
+          if ! grep -q "SHA512 $actual$" ports/thediscordlist-dpp/portfile.cmake; then
+            echo "::error file=ports/thediscordlist-dpp/portfile.cmake::SHA512 is not the hash of the $tag archive, which is $actual"
+            exit 1
+          fi
