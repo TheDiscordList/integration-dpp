@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## 0.2.2 - 2026-12-31
 
 - `post.published`, `bot.incident_opened`, `bot.incident_updated` and
   `bot.incident_resolved` in the documented webhook events, with their fields.

@@ -312,7 +312,7 @@ and on the heartbeat's stats forward.
 include(FetchContent)
 FetchContent_Declare(thediscordlist-dpp
     GIT_REPOSITORY https://github.com/TheDiscordList/integration-dpp.git
-    GIT_TAG v0.2.1)
+    GIT_TAG v0.2.2)
 FetchContent_MakeAvailable(thediscordlist-dpp)
 
 target_link_libraries(bot PRIVATE thediscordlist::dpp)
@@ -359,12 +359,12 @@ Every release:
    `find_package` version in `examples/CMakeLists.txt` with a minor release:
    CI builds the example against the installed package and fails on a
    mismatch.
-2. `git tag v0.2.1 && git push origin v0.2.1`. The workflow builds, tests,
+2. `git tag v0.2.2 && git push origin v0.2.2`. The workflow builds, tests,
    attaches a source tarball and prints the vcpkg `SHA512` of the tag archive in
    the release notes.
 3. Pin the port: replace `SHA512` in `ports/thediscordlist-dpp/portfile.cmake`
    with the hash from the release notes, and commit that to `main` as
-   `Pin the vcpkg port to v0.2.1`. The hash only exists once the tag does, so
+   `Pin the vcpkg port to v0.2.2`. The hash only exists once the tag does, so
    from the version bump until this commit `--overlay-ports` fails on a hash
    mismatch: `REF` follows the new version while `SHA512` is still the previous
    tag's. CI compares the two as soon as the tag exists.
