@@ -56,6 +56,7 @@ struct options {
 
 	struct {
 		bool enabled = true;
+		/** Never faster than min_gap. */
 		std::chrono::seconds interval{300};
 		/** Trailing debounce after guild join/leave. */
 		std::chrono::seconds debounce{20};
@@ -78,7 +79,7 @@ struct options {
 	/** Default: bot.cluster_id and bot.maxclusters. */
 	std::optional<cluster_info> cluster;
 
-	/** The bot-wide guild total. Required for stats when the bot runs more than one cluster. */
+	/** The bot-wide guild total. Required for stats when the bot runs more than one cluster or caches no guilds. */
 	std::function<std::optional<std::uint64_t>()> server_count;
 
 	std::function<void(publisher type, int status)> on_posted;
@@ -92,7 +93,7 @@ using result_callback = std::function<void(const post_result& result)>;
  * Publishes server count, shard heartbeats and global commands for one dpp::cluster.
  *
  * Construct it before or after bot.start(), and keep it alive for as long as it should
- * post; it must not outlive the cluster. An empty token logs a warning and leaves an
+ * post; it must not outlive the cluster. An empty or mangled token logs a warning and leaves an
  * inert poster. Nothing here throws into your bot: callbacks run on D++ threads,
  * failures are logged through bot.log() and reported through the options callbacks.
  */
@@ -109,7 +110,7 @@ public:
 	void post_heartbeat(result_callback done = {});
 	void post_commands(result_callback done = {});
 
-	/** Cancels every timer and detaches every event handler. Not restartable. */
+	/** Ends every publisher; the event handlers stay attached and do nothing. Not restartable. */
 	void stop();
 
 private:

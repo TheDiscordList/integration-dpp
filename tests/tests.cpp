@@ -5,9 +5,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace thediscordlist;
@@ -259,6 +263,9 @@ void test_guilds_wait_for_the_cache_to_load() {
 	CHECK(detail::loaded_guilds(0, 0, 0) == 0);
 	// A guild stuck unavailable must not hold the count back for good.
 	CHECK(detail::loaded_guilds(99, 100, detail::guild_load_limit_ms) == 99);
+	// Without a guild cache the count is unknown, not 0.
+	CHECK(!detail::loaded_guilds(0, 100, detail::guild_load_limit_ms, dpp::cp_none));
+	CHECK(!detail::loaded_guilds(0, 0, 0, dpp::cp_none));
 
 	CHECK(detail::total_guilds({{0, "ready", std::nullopt, 40}, {1, "ready", std::nullopt, 2}}) == 42);
 	CHECK(!detail::total_guilds({{0, "ready", std::nullopt, 40}, {1, "connecting", std::nullopt, std::nullopt}}));
@@ -311,7 +318,8 @@ void test_classify() {
 	CHECK(detail::classify(reply(429, "", "7"), now).retry_after_ms == 7'000);
 	CHECK(detail::classify(reply(429), now).retry_after_ms == 60'000);
 	CHECK(detail::classify(reply(429, "", "junk"), now).retry_after_ms == 60'000);
-	CHECK(detail::classify(reply(429, "", "7", std::to_string(now / 1000 + 90)), now).retry_after_ms == 90'000);
+	CHECK(detail::classify(reply(429, "", "7", std::to_string(now / 1000 + 90)), now).retry_after_ms == 7'000);
+	CHECK(detail::classify(reply(429, "", "", std::to_string(now / 1000 + 90)), now).retry_after_ms == 90'000);
 	CHECK(detail::classify(reply(429, "", "120", std::to_string(now / 1000 + 5)), now).retry_after_ms == 120'000);
 	CHECK(detail::classify(reply(429, "", "86400"), now).retry_after_ms == detail::max_retry_after_ms);
 	CHECK(detail::classify(reply(429, "", "1e300"), now).retry_after_ms == detail::max_retry_after_ms);
@@ -660,6 +668,19 @@ void test_throttle_is_retried_before_the_next_tick() {
 	CHECK(late->host->requests.size() == 1);
 }
 
+void test_an_early_timer_does_not_drop_the_throttle_retry() {
+	auto h = make(only(publisher::stats));
+	h->engine->start();
+	h->host->advance(5'000);
+	h->host->respond(0, reply(429, "", "30"));
+	// D++ compares whole seconds, so a timer can fire most of a second early.
+	for (auto& timer : h->host->timers) {
+		timer.due -= 900;
+	}
+	h->host->advance(29'100);
+	CHECK(h->host->requests.size() == 2);
+}
+
 void test_out_of_band_beats_keep_their_distance() {
 	auto h = make(only(publisher::heartbeat));
 	h->engine->start();
@@ -680,6 +701,52 @@ void test_out_of_band_beats_keep_their_distance() {
 	h->engine->beat_now();
 	h->host->advance(1'000);
 	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_burst_of_shard_transitions_cannot_starve_the_heartbeat() {
+	auto h = make(only(publisher::heartbeat));
+	h->engine->start();
+	h->host->advance(0);
+	h->host->respond(0, reply(200));
+
+	for (int i = 0; i < 60; ++i) {
+		h->engine->beat_now();
+		h->host->advance(500);
+		if (h->host->requests.size() == 2) {
+			break;
+		}
+	}
+	CHECK(h->host->requests.size() == 2);
+	CHECK(h->host->now == 1'000'000 + detail::heartbeat_soon_gap_ms);
+
+	// The next one is not taken for the one that just went out.
+	h->host->respond(1, reply(200));
+	h->engine->beat_now();
+	h->host->advance(detail::heartbeat_soon_gap_ms);
+	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_manual_beat_that_lands_lifts_the_plan_suspension() {
+	auto h = make(only(publisher::heartbeat));
+	h->engine->start();
+	h->host->advance(0);
+	h->host->respond(0, reply(403));
+	h->host->advance(60'000);
+
+	h->engine->post(publisher::heartbeat, {});
+	h->host->respond(1, reply(200));
+	h->host->advance(35'000);
+	CHECK(h->host->requests.size() == 3);
+}
+
+void test_a_stats_interval_under_the_gap_cannot_spin() {
+	options opts = only(publisher::stats);
+	opts.stats.interval = std::chrono::seconds(0);
+	auto h = make(opts);
+	h->engine->start();
+	h->host->advance(5'000);
+	h->host->respond(0, reply(200));
+	CHECK(h->host->next_due() == h->host->now + 60'000);
 }
 
 void test_min_gap_has_a_floor() {
@@ -723,6 +790,19 @@ void test_stop_ends_a_pending_retry() {
 	h->host->advance(10'000);
 	CHECK(h->host->requests.size() == 1);
 	CHECK(result.skipped == "stopped");
+}
+
+void test_nothing_is_sent_after_stop() {
+	auto h = make(only(publisher::commands));
+	h->engine->start();
+	h->host->advance(10'000);
+	h->engine->stop();
+
+	// The commands fetch was still in flight.
+	h->host->fetches.at(0)(std::string(R"([{"name":"ping","description":"Pong"}])"), "");
+	CHECK(manual(*h->engine, publisher::stats).skipped == "stopped");
+	CHECK(manual(*h->engine, publisher::heartbeat).skipped == "stopped");
+	CHECK(h->host->requests.empty());
 }
 
 void test_payload_errors_are_reported_once() {
@@ -888,6 +968,86 @@ void test_missing_token_is_inert() {
 	poster.stop();
 }
 
+void test_mangled_token_is_inert_and_never_logged() {
+	for (const char* token : {"tdl\ntoken", "tdl token", "tdl\xe2\x80\x8btoken"}) {
+		dpp::cluster bot("unused");
+		std::vector<std::string> logs;
+		bot.on_log([&](const dpp::log_t& event) { logs.push_back(event.message); });
+		autoposter poster(bot, token);
+		post_result result;
+		poster.post_heartbeat([&](const post_result& r) { result = r; });
+		CHECK(result.skipped == "disabled");
+		CHECK(logs.size() == 1);
+		CHECK(logs.empty() || logs[0].find(token) == std::string::npos);
+	}
+}
+
+// D++ ticks timers from inside start(), which would connect to Discord.
+template <class Tag, typename Tag::type Member>
+struct expose {
+	friend typename Tag::type get(Tag) {
+		return Member;
+	}
+};
+struct tick_timers {
+	using type = void (dpp::cluster::*)();
+	friend type get(tick_timers);
+};
+template struct expose<tick_timers, &dpp::cluster::tick_timers>;
+
+void tick_in(dpp::cluster& bot, std::chrono::seconds wait) {
+	std::this_thread::sleep_for(wait);
+	(bot.*get(tick_timers{}))();
+}
+
+void test_stopping_leaves_the_bots_own_timers_alone() {
+	dpp::cluster bot("unused");
+	options opts;
+	opts.bot_id = "123";
+	opts.base_url = "http://127.0.0.1:1";
+	int ticks = 0;
+
+	// Both timers have to fall due in the same second.
+	auto second = std::time(nullptr);
+	while (std::time(nullptr) == second) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	bot.start_timer([&](dpp::timer) { ++ticks; }, 1);
+	{
+		autoposter poster(bot, "token", opts);
+	}
+	tick_in(bot, std::chrono::seconds(2));
+	CHECK(ticks > 0);
+}
+
+dpp::ready_t ready_event([[maybe_unused]] dpp::cluster& bot) {
+#if DPP_VERSION_LONG < 0x00100100
+	return dpp::ready_t(nullptr, "{}");
+#else
+	return dpp::ready_t(&bot, 0, "{}");
+#endif
+}
+
+// A deadlock here never returns, which the CTest timeout turns into a failure.
+void test_a_poster_can_live_and_die_inside_on_ready() {
+	dpp::cluster bot("unused");
+	bot.me.id = 1;
+	options opts;
+	opts.bot_id = "123";
+	opts.stats.enabled = opts.heartbeat.enabled = opts.commands.enabled = false;
+	std::unique_ptr<autoposter> poster;
+	bot.on_ready([&](const dpp::ready_t&) {
+		poster = std::make_unique<autoposter>(bot, "token", opts);
+		poster.reset();
+		poster = std::make_unique<autoposter>(bot, "token", opts);
+	});
+
+	bot.on_ready.call(ready_event(bot));
+	CHECK(bot.on_resumed.empty());
+	tick_in(bot, std::chrono::seconds(2));
+	CHECK(!bot.on_resumed.empty());
+}
+
 void test_misconfigured_cluster_refuses_heartbeats() {
 	dpp::cluster bot("unused");
 	options opts;
@@ -918,17 +1078,25 @@ int main() {
 	test_throttle_is_shared_but_heartbeats_bypass();
 	test_heartbeat_throttle_leaves_stats_and_commands_alone();
 	test_throttle_is_retried_before_the_next_tick();
+	test_an_early_timer_does_not_drop_the_throttle_retry();
 	test_out_of_band_beats_keep_their_distance();
+	test_a_burst_of_shard_transitions_cannot_starve_the_heartbeat();
+	test_a_manual_beat_that_lands_lifts_the_plan_suspension();
+	test_a_stats_interval_under_the_gap_cannot_spin();
 	test_min_gap_has_a_floor();
 	test_server_errors_are_retried();
 	test_stop_ends_a_pending_retry();
+	test_nothing_is_sent_after_stop();
 	test_payload_errors_are_reported_once();
 	test_unknown_cluster_count_never_beats();
 	test_commands_retry_until_they_land();
 	test_bot_id_is_fetched_from_the_application();
 	test_commands_skip_empty_and_non_elected();
 	test_missing_token_is_inert();
+	test_mangled_token_is_inert_and_never_logged();
 	test_misconfigured_cluster_refuses_heartbeats();
+	test_stopping_leaves_the_bots_own_timers_alone();
+	test_a_poster_can_live_and_die_inside_on_ready();
 
 	std::printf("%d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;

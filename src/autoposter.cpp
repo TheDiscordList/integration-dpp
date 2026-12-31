@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include <algorithm>
 #include <atomic>
 #include <random>
 #include <shared_mutex>
@@ -44,8 +45,9 @@ public:
 		return bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, std::move(fn)), seconds);
 	}
 
-	void cancel(std::uint64_t handle) override {
-		bot_.stop_timer(handle);
+	// D++ 10.0's stop_timer() unlinks the first timer due in the same second, whichever that is, so
+	// a timer only ever stops itself. The engine's generation check mutes a cancelled one.
+	void cancel(std::uint64_t) override {
 	}
 
 	// dpp::cluster::request has no per-request timeout (only the cluster-wide one, which
@@ -53,7 +55,7 @@ public:
 	void send(const std::string& path, const std::string& body, std::function<void(const detail::response&)> done) override {
 		dpp::cluster* bot = &bot_;
 		auto settled = std::make_shared<std::atomic<bool>>(false);
-		auto timeout = bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, [settled, done] {
+		bot_.start_timer(detail::one_shot([bot](dpp::timer handle) { bot->stop_timer(handle); }, [settled, done] {
 			if (settled->exchange(true)) {
 				return;
 			}
@@ -62,11 +64,10 @@ public:
 			done(r);
 		}), detail::request_timeout_seconds);
 
-		bot_.request(base_url_ + path, dpp::m_post, [bot, settled, timeout, done](const dpp::http_request_completion_t& http) {
+		bot_.request(base_url_ + path, dpp::m_post, [settled, done](const dpp::http_request_completion_t& http) {
 			if (settled->exchange(true)) {
 				return;
 			}
-			bot->stop_timer(timeout);
 			detail::response r;
 			if (http.error == dpp::h_success && http.status >= 100) {
 				r.status = http.status;
@@ -186,10 +187,8 @@ private:
 		std::lock_guard<std::mutex> lock(ready_mutex_);
 		auto ready = ready_.find(id);
 		// Absent when this poster was constructed after the shard's READY.
-		if (ready == ready_.end()) {
-			return cached;
-		}
-		return detail::loaded_guilds(cached, ready->second.listed, now_ms() - ready->second.at_ms);
+		auto seen = ready == ready_.end() ? ready_shard{0, 0} : ready->second;
+		return detail::loaded_guilds(cached, seen.listed, now_ms() - seen.at_ms, bot_.cache_policy.guild_policy);
 	}
 
 	dpp::cluster& bot_;
@@ -207,21 +206,19 @@ private:
 }
 
 struct autoposter::impl {
-	explicit impl(dpp::cluster& cluster) : bot(cluster) {
-	}
-
-	dpp::cluster& bot;
 	std::shared_ptr<detail::engine> engine;
-	dpp::event_handle ready = 0;
-	dpp::event_handle resumed = 0;
-	dpp::event_handle guild_create = 0;
-	dpp::event_handle guild_delete = 0;
 };
 
-autoposter::autoposter(dpp::cluster& bot, std::string token, options opts) : impl_(std::make_unique<impl>(bot)) {
+autoposter::autoposter(dpp::cluster& bot, std::string token, options opts) : impl_(std::make_unique<impl>()) {
 	token = detail::clean_token(token);
 	if (token.empty()) {
 		bot.log(dpp::ll_warning, "[thediscordlist] No stats token supplied; auto-posting is disabled.");
+		return;
+	}
+	// D++ writes header values as they are, line breaks included.
+	if (std::any_of(token.begin(), token.end(), [](char c) { return c < '!' || c > '~'; })) {
+		bot.log(dpp::ll_warning, "[thediscordlist] The stats token contains whitespace or characters that are not plain "
+			"ASCII; auto-posting is disabled. Copy it again from the listing's manage page.");
 		return;
 	}
 	if ((bot.intents & dpp::i_guilds) == 0) {
@@ -244,33 +241,40 @@ autoposter::autoposter(dpp::cluster& bot, std::string token, options opts) : imp
 		impl_->engine->start_heartbeat();
 	}
 
-	impl_->ready = bot.on_ready([weak, shards](const dpp::ready_t& event) {
-		if (auto engine = weak.lock()) {
-			shards->shard_ready(event.shard_id, event.guild_count);
-			engine->start();
-			engine->beat_now();
-		}
-	});
-	impl_->resumed = bot.on_resumed([weak](const dpp::resumed_t&) {
-		if (auto engine = weak.lock()) {
-			engine->beat_now();
-		}
-	});
-	impl_->guild_create = bot.on_guild_create([weak](const dpp::guild_create_t&) {
-		if (auto engine = weak.lock()) {
-			engine->guild_changed();
-		}
-	});
-	impl_->guild_delete = bot.on_guild_delete([weak](const dpp::guild_delete_t&) {
-		if (auto engine = weak.lock()) {
-			engine->guild_changed();
-		}
-	});
-
-	// Constructed after the first READY: on_ready will not fire again until a reconnect.
-	if (!bot.me.id.empty()) {
-		impl_->engine->start();
+	// Never detached: they go quiet with the engine.
+	auto attach = [bot = &bot, weak, shards] {
+		bot->on_ready([weak, shards](const dpp::ready_t& event) {
+			if (auto engine = weak.lock()) {
+				shards->shard_ready(event.shard_id, event.guild_count);
+				engine->start();
+				engine->beat_now();
+			}
+		});
+		bot->on_resumed([weak](const dpp::resumed_t&) {
+			if (auto engine = weak.lock()) {
+				engine->beat_now();
+			}
+		});
+		bot->on_guild_create([weak](const dpp::guild_create_t&) {
+			if (auto engine = weak.lock()) {
+				engine->guild_changed();
+			}
+		});
+		bot->on_guild_delete([weak](const dpp::guild_delete_t&) {
+			if (auto engine = weak.lock()) {
+				engine->guild_changed();
+			}
+		});
+	};
+	if (bot.me.id.empty()) {
+		attach();
+		return;
 	}
+
+	// Constructed after the first READY: on_ready will not fire again until a reconnect. It may well
+	// be running now, and D++ holds an event's lock while its handlers run, so attaching waits.
+	bot.start_timer(detail::one_shot([bot = &bot](dpp::timer handle) { bot->stop_timer(handle); }, attach), 1);
+	impl_->engine->start();
 }
 
 autoposter::~autoposter() {
@@ -278,14 +282,9 @@ autoposter::~autoposter() {
 }
 
 void autoposter::stop() {
-	if (!impl_->engine) {
-		return;
+	if (impl_->engine) {
+		impl_->engine->stop();
 	}
-	impl_->bot.on_ready.detach(impl_->ready);
-	impl_->bot.on_resumed.detach(impl_->resumed);
-	impl_->bot.on_guild_create.detach(impl_->guild_create);
-	impl_->bot.on_guild_delete.detach(impl_->guild_delete);
-	impl_->engine->stop();
 }
 
 namespace {

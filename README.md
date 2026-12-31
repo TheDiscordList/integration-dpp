@@ -54,11 +54,11 @@ Your **stats token** is on the listing's manage page, under the API tab. It is
 scoped to one listing, so it is the only credential this package needs.
 Surrounding whitespace and a pasted `Bearer ` prefix are stripped.
 
-The `autoposter` can be constructed before or after `bot.start()`. With an
-empty token it logs a warning and stays inert — a forgotten environment
-variable never takes down a deploy. Keep it alive for as long as it should
-post, and destroy it before the cluster (declaring it after the cluster does
-that for you).
+The `autoposter` can be constructed before or after `bot.start()`, also from
+inside `on_ready`. With an empty token, or one with whitespace or non-ASCII
+characters inside, it logs a warning and stays inert — a bad environment variable
+never takes down a deploy. Keep it alive for as long as it should post, and
+destroy it before the cluster (declaring it after the cluster does that for you).
 
 Diagnostics go through `bot.log()`, prefixed `[thediscordlist]`, so they show
 up wherever your `on_log` handler sends D++'s own logs.
@@ -236,11 +236,18 @@ this wired up.
 | `server.joined` | servers | `joined_at`, `user` |
 | `bot.added` | bots | `added_at`, `user` |
 | `bot.stats_reported` | bots | `guild_count`, `shard_count`, `reported_at` |
+| `post.published` | servers, bots | `title`, `excerpt`, `emoji`, `tag`, `url`, `published_at`, `user` |
+| `bot.incident_opened`, `bot.incident_updated`, `bot.incident_resolved` | bots | `incident_id`, `title`, `message`, `state`, `severity`, `cluster_id`, `automatic`, `started_at`, `resolved_at`, `status_url` |
 | `webhook.ping` | both | `message` |
 
 `user` is `null` or `{id, username, avatar}`, and `id` can itself be `null`.
 Dates are ISO 8601 with an offset. Unknown event names parse like any other, so
 new events never break an existing endpoint.
+
+An incident's `state` is `investigating`, `identified`, `monitoring` or
+`resolved`, and its `severity` is `down`, `degraded` or `none`. `cluster_id` is
+`null` when it covers the whole bot, `resolved_at` while it is open, and
+`status_url` while the public status page is off.
 
 `bot.added` and `server.joined` are **click** events, dispatched on the install
 hand-off; Discord never confirms completion. `bot.stats_reported` is **not** an
@@ -269,8 +276,8 @@ and on the heartbeat's stats forward.
   suspends and reprobes every 30 minutes rather than disabling: the plan is
   checked per request, so a bot can gain it mid-run.
 - **Stats and commands share a rate limit** of 60 requests a minute per bot. On
-  a `429` from either the poster honours `Retry-After` and `X-RateLimit-Reset`
-  (60s without either, at most an hour) with one suspension for both. Heartbeats
+  a `429` from either the poster suspends both for `Retry-After`, or until
+  `X-RateLimit-Reset` without one (60s without either, at most an hour). Heartbeats
   have their own limit and ignore the suspension — a stale number beats a false
   "down" on your status page — so a `429` on a heartbeat delays only that
   heartbeat.
@@ -284,8 +291,9 @@ and on the heartbeat's stats forward.
   after 10 seconds.
 - D++ timers tick once a second, so every delay here is whole seconds.
 - The server count is D++'s guild cache. Without `dpp::i_guilds` the cache never
-  changes (the poster warns once), and a cache policy with `guild_policy =
-  dpp::cp_none` reports 0.
+  changes (the poster warns once). With `guild_policy = dpp::cp_none` there is
+  nothing to count: heartbeats leave `guilds` out, and stats wait for an
+  `options.server_count`.
 - D++ fills that cache after `READY`, one guild at a time. A shard's guild count
   is left out of heartbeats until the shard is ready and the cache holds the
   guilds `READY` listed (at most a minute), and stats wait for every shard, so a
@@ -359,7 +367,7 @@ Every release:
    `Pin the vcpkg port to v0.2.1`. The hash only exists once the tag does, so
    from the version bump until this commit `--overlay-ports` fails on a hash
    mismatch: `REF` follows the new version while `SHA512` is still the previous
-   tag's.
+   tag's. CI compares the two as soon as the tag exists.
 4. In the vcpkg fork, copy the pinned `ports/thediscordlist-dpp` to `ports/`.
 5. `./vcpkg install thediscordlist-dpp` to check it builds, then
    `./vcpkg format-manifest ports/thediscordlist-dpp/vcpkg.json` and

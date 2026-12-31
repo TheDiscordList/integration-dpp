@@ -51,6 +51,7 @@ if(THEDISCORDLIST_DPP_BUILD_TESTS)
 		THEDISCORDLIST_DPP_CONFORMANCE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/sdk-conformance.json")
 	target_link_libraries(thediscordlist-dpp-tests PRIVATE thediscordlist::dpp OpenSSL::Crypto)
 	add_test(NAME thediscordlist-dpp-tests COMMAND thediscordlist-dpp-tests)
+	set_tests_properties(thediscordlist-dpp-tests PROPERTIES TIMEOUT 120)
 endif()
 
 if(THEDISCORDLIST_DPP_INSTALL)
