@@ -21,7 +21,7 @@
 
 namespace thediscordlist {
 
-inline constexpr const char* version = "0.2.1";
+inline constexpr const char* version = "0.2.2";
 inline constexpr const char* default_base_url = "https://thediscordlist.com/api";
 
 enum class publisher { stats, heartbeat, commands };
