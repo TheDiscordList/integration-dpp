@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev zlib1g-dev libopus-dev
-          curl -fsSLo dpp.deb https://github.com/brainboxdotcc/DPP/releases/download/v10.1.6/libdpp-10.1.6-linux-x64.deb
+          curl -fsSLo dpp.deb https://github.com/brainboxdotcc/DPP/releases/download/v10.1.7/libdpp-10.1.7-linux-x64.deb
           sudo apt-get install -y ./dpp.deb
 
       - name: Build and test

@@ -336,7 +336,7 @@ wrapping this CMake project is the likely next channel.
 
 - A C++17 compiler (the D++ 10.1 `.deb` raises its consumers to C++20)
 - CMake 3.16+
-- D++ 10.x — CI builds against 10.0.35 and 10.1.6
+- D++ 10.x — CI builds against 10.0.35 and 10.1.7
 - OpenSSL, which D++ already depends on
 
 ## Publishing (maintainers)
